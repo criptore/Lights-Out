@@ -1,0 +1,4 @@
+metric,test value,CI 2.5%,CI 97.5%
+ROC AUC,0.707,0.654,0.757
+Recall at 0.5,0.708,0.615,0.796
+Hit rate of the top 10%,0.724,0.605,0.79
