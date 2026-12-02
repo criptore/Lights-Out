@@ -1,0 +1,15 @@
+quantity,value
+residual P10 (log hours),-1.455
+residual P90 (log hours),1.331
+factor low,0.233
+factor high,3.784
+coverage on test storms,0.778
+median interval width (h),93.344
+"interval for a 30 h prediction, low (h)",6.236
+"interval for a 30 h prediction, high (h)",116.303
+coverage: severe_storm,0.7775891341256367
+coverage: tropical,0.8398876404494382
+coverage: flood,0.6870229007633588
+coverage: winter_storm,0.8333333333333334
+coverage: snowstorm,0.8125
+coverage: straight-line_winds,0.9

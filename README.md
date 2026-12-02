@@ -695,6 +695,23 @@ A positive residual means the restoration took longer than predicted.
   2020): its median county took 124 hours to recover and the model predicted about 32 hours for most of them.
   Nothing in our features describes how violent that storm was.
 
+**A range instead of a single number.** Since the setup B model leaves about 80% of the variance unexplained, we also
+give an interval meant to contain the true time for 80% of the counties. We take the 10th and 90th percentiles of the
+model's out-of-fold errors on the training storms (same storm folds, no retraining) and add them to each prediction,
+a simple form of conformal prediction (`results/regression_intervals.csv`):
+
+| Interval (P10 to P90) | Value |
+|---|---|
+| Around any prediction | from 0.23 to 3.8 times the predicted hours |
+| Example: a prediction of 30 hours | about 6 to 116 hours |
+| Median width on the test counties | about 93 hours |
+| Coverage on the 1,263 test counties | 77.8% (target 80%) |
+| Coverage per storm type | tropical 84%, severe storms 78%, floods 69% |
+
+The coverage is close to the target, so the interval can be trusted on new storms, except for floods, where the true
+time falls outside more often. Its width says the same thing as the R² in plainer words: the model can tell a
+restoration of a few hours from one of several days, but not much more precisely.
+
 **The censored counties.** 1,165 counties with utility data were still above 10% of the peak when the 45-day window
 ended (`not_restored_in_window`), so their true restoration time is unknown and longer than observed. The model is
 trained without them. They are not the large outages we expected after the exploration:
@@ -811,7 +828,7 @@ instead.
 | Overfitting and data leakage | Random split against split by storm, and the model retrained without the year |
 | Hyperparameter tuning | Small grid on the training folds only, then a single test |
 | Evaluation metrics | ROC AUC, precision, recall, F1, top-K hit rate, R², error factor |
-| Uncertainty of a score | Bootstrap by storm of the test scores, calibration of the probabilities |
+| Uncertainty of a score | Bootstrap by storm of the test scores, calibration, prediction intervals for the regression |
 | Feature importance | Permutation importance on the test storms |
 
 ## VI. Conclusion: Discussion
@@ -826,7 +843,8 @@ instead.
   as a ranking, the 10% of counties it flags first contain 72% of major outages, against 48% at random.
 - **How long the restoration takes is much harder.** With the same storm-time features, no model really beats a
   constant prediction (R² about 0.05 on unseen storms). Knowing the size of the outage at its peak helps a lot: R² about
-  0.21, with a median error of about 16 hours instead of 22 hours for the constant.
+  0.21, with a median error of about 16 hours instead of 22 hours for the constant. Its 80% prediction interval runs
+  from about a quarter to four times the prediction, and holds on unseen storms (78% coverage).
 - **Night light from space is not a reliable outage detector on its own** (AUC 0.52 to 0.57, as the dataset authors
   found): clouds, generators and damaged buildings blur the signal.
 - **Splitting by storm is essential.** A random split overstates both models (AUC 0.79 instead of 0.70, R² 0.25 instead
@@ -875,8 +893,8 @@ done
 - **Results.** `02_classifier` saves its numbers in `results/` (cross-validation scores, test predictions, thresholds,
   results per storm, per storm type, top-K and the year check), so the tables of Part IV can be checked without
   rerunning it. `03_regression` does the same (`results/regression_*`: cross-validation and test scores, test
-  predictions, errors per storm type and per storm, permutation importance and the censoring checks) and saves its
-  three figures (`figures/regression_*.png`).
+  predictions, errors per storm type and per storm, permutation importance, the 80% prediction intervals and the
+  censoring checks) and saves its three figures (`figures/regression_*.png`).
 - **Uncertainty and calibration.** `04_report_figures` also computes the bootstrap by storm of the test scores
   (`results/classifier_test_bootstrap.csv`) and the calibration table (`results/classifier_calibration.csv`) from the
   saved test predictions, and draws `figures/classifier_calibration.png`.
