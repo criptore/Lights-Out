@@ -25,7 +25,7 @@ back? We use only information available when the storm hits, and we always test 
 seen. Night light alone barely detects outages (AUC 0.56 to 0.60, where 0.5 is a coin flip, and the dataset authors
 report 0.52 to 0.57). A random forest that knows the storm type, the state, the date, the size of the county and
 whether it lies in the hurricane's wind radius reaches an AUC of 0.71 on new storms (95% interval 0.65 to 0.76 when the
-test storms are resampled), clearly above night light and a storm-type lookup table (0.61), and its probabilities are
+test storms are resampled), clearly above night light and a storm-type lookup table (0.61 in cross-validation), and its probabilities are
 well calibrated. It still misses most major outages caused by floods. Predicting the restoration
 time is much harder: storm-level information explains almost none of it, and knowing how many customers are out at the
 peak explains about 20%. We describe each step, from the raw data to the errors of the final models.
@@ -513,13 +513,14 @@ together:
 | Hit rate of the top 10% of counties | 0.724 | 0.605 to 0.790 |
 
 Even the low end of the AUC interval (0.654) stays above night light alone (0.56 to 0.60) and the storm-type lookup
-table (0.61), so the gain of the model is not luck of the test split. Resampling counties one by one would give a
+table (0.61), both measured in cross-validation, so the gain of the model is not luck of the test split. Resampling counties one by one would give a
 much narrower interval (0.685 to 0.729), which would overstate how precise the score is, for the same reason that a
 random split overstates the AUC.
 
 **Can the probabilities be trusted?** We use the predicted probability to rank counties and to choose a threshold, so
 it should mean what it says. We group the test counties into bins of predicted probability and compare each bin's
-mean prediction with the share of major outages actually observed in it (left):
+mean prediction with the share of major outages actually observed in it (left; bins with fewer than 10 counties are
+left out of the plot but still count in the error below):
 
 ![Calibration and bootstrap of the test AUC](figures/classifier_calibration.png)
 
@@ -697,12 +698,12 @@ A positive residual means the restoration took longer than predicted.
 
 **A range instead of a single number.** Since the setup B model leaves about 80% of the variance unexplained, we also
 give an interval meant to contain the true time for 80% of the counties. We take the 10th and 90th percentiles of the
-model's out-of-fold errors on the training storms (same storm folds, no retraining) and add them to each prediction,
+model's out-of-fold errors on the training storms (same storm folds; the final model itself is not retrained) and add them to each prediction,
 a simple form of conformal prediction (`results/regression_intervals.csv`):
 
 | Interval (P10 to P90) | Value |
 |---|---|
-| Around any prediction | from 0.23 to 3.8 times the predicted hours |
+| Around any prediction | from about 0.23 to 3.8 times the predicted hours |
 | Example: a prediction of 30 hours | about 6 to 116 hours |
 | Median width on the test counties | about 93 hours |
 | Coverage on the 1,263 test counties | 77.8% (target 80%) |
@@ -905,19 +906,18 @@ done
 - **Environment and compute cost.** Tested with Python 3.13, scikit-learn 1.9.1, pandas 3.1.1, NumPy 2.5.5 and
   Matplotlib 3.11.2 (full list in `requirements-lock.txt`). The final models are small: training and predicting take
   under a second each on a 4-core CPU, without a GPU (`python scripts/time_models.py`, median of 3 runs, saved in
-  `results/compute_time.csv`):
-
-| Final model | Training rows | Test rows | Training time | Prediction time |
-|---|---|---|---|---|
-| Classifier (random forest) | 7,998 | 1,991 | 0.81 s | 0.07 s |
-| Regression setup A | 6,034 | 1,263 | 0.47 s | 0.09 s |
-| Regression setup B | 6,034 | 1,263 | 0.25 s | 0.01 s |
-
-Most of the time of `02_classifier` and `03_regression` goes into cross-validation and tuning, not into the final fit.
+  `results/compute_time.csv`; table below). Most of the time of `02_classifier` and `03_regression` goes into
+  cross-validation and tuning, not into the final fit.
 
 - **Two-column PDF.** The IEEE version of this report is built from this README with pandoc and LaTeX (IEEEtran):
   `python3 report/build.py . report`, then `pdflatex lights-out-ieee.tex` twice in `report/`. The final PDF is
   committed as [`report/lights-out-ieee.pdf`](report/lights-out-ieee.pdf).
+
+| Final model | Train rows | Test rows | Fit (s) | Predict (s) |
+|---|---|---|---|---|
+| Classifier (RF) | 7,998 | 1,991 | 0.81 | 0.07 |
+| Regression A | 6,034 | 1,263 | 0.47 | 0.09 |
+| Regression B | 6,034 | 1,263 | 0.25 | 0.01 |
 
 ## References
 
