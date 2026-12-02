@@ -1,0 +1,5 @@
+# x86_64 CPU, 4 cores, Python 3.13.18, scikit-learn 1.9.1, median of 3 runs
+model,training rows,test rows,fit time (s),predict time (s)
+Classifier (random forest),7998,1991,0.81,0.071
+Regression setup A,6034,1263,0.47,0.092
+Regression setup B,6034,1263,0.25,0.009

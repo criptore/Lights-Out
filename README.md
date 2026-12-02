@@ -22,9 +22,11 @@ dataset of 672 storms from 2012 to 2026, which joins the outages reported by pow
 satellite pictures of the lights at night, we train machine learning models for two questions: will a county have a
 major outage (more than 10% of its customers without power), and how long will it take to bring 90% of them
 back? We use only information available when the storm hits, and we always test the models on storms they have never
-seen. Night light alone barely detects outages (AUC 0.56 to 0.60, where 0.5 is a coin flip). A random forest that
-knows the storm type, the state, the date, the size of the county and whether it lies in the hurricane's wind radius
-reaches an AUC of 0.71 on new storms, but it misses most major outages caused by floods. Predicting the restoration
+seen. Night light alone barely detects outages (AUC 0.56 to 0.60, where 0.5 is a coin flip, and the dataset authors
+report 0.52 to 0.57). A random forest that knows the storm type, the state, the date, the size of the county and
+whether it lies in the hurricane's wind radius reaches an AUC of 0.71 on new storms (95% interval 0.65 to 0.76 when the
+test storms are resampled), clearly above night light and a storm-type lookup table (0.61 in cross-validation), and its probabilities are
+well calibrated. It still misses most major outages caused by floods. Predicting the restoration
 time is much harder: storm-level information explains almost none of it, and knowing how many customers are out at the
 peak explains about 20%. We describe each step, from the raw data to the errors of the final models.
 
@@ -499,6 +501,34 @@ folds, and its test AUC falls inside that range:
 The spread between folds is large: depending on which storms are held out, the AUC moves by almost 0.1. With only
 about 90 storms per fold, a single test score should be read with that uncertainty in mind.
 
+**How sure is the test score?** To put a number on this uncertainty, we resample the 93 test storms 2,000 times with
+replacement (a bootstrap by storm, in `notebooks/04_report_figures.ipynb`) and recompute the scores each time. We
+resample whole storms, not counties, because counties of the same storm share the weather and are right or wrong
+together:
+
+| Test metric | Value | 95% interval (bootstrap by storm) |
+|---|---|---|
+| ROC AUC | 0.707 | 0.654 to 0.757 |
+| Recall at threshold 0.5 | 0.708 | 0.615 to 0.796 |
+| Hit rate of the top 10% of counties | 0.724 | 0.605 to 0.790 |
+
+Even the low end of the AUC interval (0.654) stays above night light alone (0.56 to 0.60) and the storm-type lookup
+table (0.61), both measured in cross-validation, so the gain of the model is not luck of the test split. Resampling counties one by one would give a
+much narrower interval (0.685 to 0.729), which would overstate how precise the score is, for the same reason that a
+random split overstates the AUC.
+
+**Can the probabilities be trusted?** We use the predicted probability to rank counties and to choose a threshold, so
+it should mean what it says. We group the test counties into bins of predicted probability and compare each bin's
+mean prediction with the share of major outages actually observed in it (left; bins with fewer than 10 counties are
+left out of the plot but still count in the error below):
+
+![Calibration and bootstrap of the test AUC](figures/classifier_calibration.png)
+
+The points follow the diagonal: the expected calibration error is 0.049, so a predicted 0.6 means roughly 60% of
+counties with a major outage. Between 0.2 and 0.5 the model slightly over-estimates the risk (for example, 36%
+observed for a mean prediction of 0.44), which is one more reason to choose the threshold from the costs below rather than
+trust 0.5 blindly. Its Brier score is 0.219, against 0.250 for a constant prediction at the test rate.
+
 **Choosing the decision threshold.** The model outputs a probability, and the label depends on the threshold.
 Missing a major outage (no crews sent) costs more than a false alarm (crews on standby for nothing), so 0.5 is not
 necessarily the right choice. On the test storms (1,991 counties, 951 major outages):
@@ -666,6 +696,23 @@ A positive residual means the restoration took longer than predicted.
   2020): its median county took 124 hours to recover and the model predicted about 32 hours for most of them.
   Nothing in our features describes how violent that storm was.
 
+**A range instead of a single number.** Since the setup B model leaves about 80% of the variance unexplained, we also
+give an interval meant to contain the true time for 80% of the counties. We take the 10th and 90th percentiles of the
+model's out-of-fold errors on the training storms (same storm folds; the final model itself is not retrained) and add them to each prediction,
+a simple form of conformal prediction (`results/regression_intervals.csv`):
+
+| Interval (P10 to P90) | Value |
+|---|---|
+| Around any prediction | from about 0.23 to 3.8 times the predicted hours |
+| Example: a prediction of 30 hours | about 6 to 116 hours |
+| Median width on the test counties | about 93 hours |
+| Coverage on the 1,263 test counties | 77.8% (target 80%) |
+| Coverage per storm type | tropical 84%, severe storms 78%, floods 69% |
+
+The coverage is close to the target, so the interval can be trusted on new storms, except for floods, where the true
+time falls outside more often. Its width says the same thing as the R² in plainer words: the model can tell a
+restoration of a few hours from one of several days, but not much more precisely.
+
 **The censored counties.** 1,165 counties with utility data were still above 10% of the peak when the 45-day window
 ended (`not_restored_in_window`), so their true restoration time is unknown and longer than observed. The model is
 trained without them. They are not the large outages we expected after the exploration:
@@ -768,6 +815,23 @@ instead.
 - **Tools and libraries:** Python, pandas, matplotlib, scikit-learn [4], Jupyter (see
   [`requirements.txt`](requirements.txt)).
 
+**Course concepts we used.** Where each notion from the ITE351 lectures appears in this project:
+
+| Course concept | Where it is used in Lights Out |
+|---|---|
+| Supervised learning: classification | Major outage yes/no from storm-time features (Part IV, classifier) |
+| Supervised learning: regression | Hours to 90% restored, on a log scale (Part IV, regression) |
+| Decision trees and ensembles | Decision tree, random forest [11] and gradient boosting, compared with the same folds |
+| Linear and probabilistic models | Logistic regression, linear regression and Naive Bayes as simpler models |
+| Baselines | Constant, night light alone and a storm-type lookup table before any model |
+| Train / validation / test split | 20% of the storms kept aside and used once, after tuning on the other 80% |
+| Cross-validation | 5 folds split by storm (`GroupKFold`), so no storm is in two folds |
+| Overfitting and data leakage | Random split against split by storm, and the model retrained without the year |
+| Hyperparameter tuning | Small grid on the training folds only, then a single test |
+| Evaluation metrics | ROC AUC, precision, recall, F1, top-K hit rate, R², error factor |
+| Uncertainty of a score | Bootstrap by storm of the test scores, calibration, prediction intervals for the regression |
+| Feature importance | Permutation importance on the test storms |
+
 ## VI. Conclusion: Discussion
 
 *In short: what we can answer, what limits the answer, and what we would do next.*
@@ -775,12 +839,13 @@ instead.
 ### What we found
 
 - **Whether a county will have a major outage can be predicted, but only moderately well.** With features known when
-  the storm hits, a tuned random forest reaches an AUC of 0.707 on 93 storms it has never seen (0.721 in
-  cross-validation), against 0.56 to 0.60 for satellite night light alone and 0.61 for a storm-type lookup table. Used
+  the storm hits, a tuned random forest reaches an AUC of 0.707 on 93 storms it has never seen (95% interval 0.654 to
+  0.757 by bootstrap over storms; 0.721 in cross-validation), with well-calibrated probabilities, against 0.56 to 0.60 for satellite night light alone and 0.61 for a storm-type lookup table. Used
   as a ranking, the 10% of counties it flags first contain 72% of major outages, against 48% at random.
 - **How long the restoration takes is much harder.** With the same storm-time features, no model really beats a
   constant prediction (R² about 0.05 on unseen storms). Knowing the size of the outage at its peak helps a lot: R² about
-  0.21, with a median error of about 16 hours instead of 22 hours for the constant.
+  0.21, with a median error of about 16 hours instead of 22 hours for the constant. Its 80% prediction interval runs
+  from about a quarter to four times the prediction, and holds on unseen storms (78% coverage).
 - **Night light from space is not a reliable outage detector on its own** (AUC 0.52 to 0.57, as the dataset authors
   found): clouds, generators and damaged buildings blur the signal.
 - **Splitting by storm is essential.** A random split overstates both models (AUC 0.79 instead of 0.70, R² 0.25 instead
@@ -793,7 +858,8 @@ instead.
   storms, and there is no wind speed, rainfall or network damage for the other storm types.
 - **Censoring.** Restoration times longer than the 45-day window are unknown, and we model only completed
   restorations.
-- **The evaluation.** A single test split of about 90 storms, with fold-to-fold variations of almost 0.1 of AUC. Errors
+- **The evaluation.** A single test split of about 90 storms, with fold-to-fold variations of almost 0.1 of AUC and a
+  95% interval of 0.65 to 0.76 on the test AUC. Errors
   are shared by whole storms: floods and storms like Ida, whose damage falls outside the wind radius, are missed
   as a block.
 - **Time.** Trained up to 2022, the classifier loses about 0.03 of AUC on storms from 2023 onward.
@@ -828,14 +894,30 @@ done
 - **Results.** `02_classifier` saves its numbers in `results/` (cross-validation scores, test predictions, thresholds,
   results per storm, per storm type, top-K and the year check), so the tables of Part IV can be checked without
   rerunning it. `03_regression` does the same (`results/regression_*`: cross-validation and test scores, test
-  predictions, errors per storm type and per storm, permutation importance and the censoring checks) and saves its
-  three figures (`figures/regression_*.png`).
+  predictions, errors per storm type and per storm, permutation importance, the 80% prediction intervals and the
+  censoring checks) and saves its three figures (`figures/regression_*.png`).
+- **Uncertainty and calibration.** `04_report_figures` also computes the bootstrap by storm of the test scores
+  (`results/classifier_test_bootstrap.csv`) and the calibration table (`results/classifier_calibration.csv`) from the
+  saved test predictions, and draws `figures/classifier_calibration.png`.
 - **Reproducibility.** The data is in `data/` (dataset v1.2, unchanged). All random steps use seed 0: the storm split
-  (`GroupShuffleSplit`, 20% of the storms kept for the test), the folds and the models. With scikit-learn 1.9 we get
-  the numbers above; other versions can move the third decimal.
+  (`GroupShuffleSplit`, 20% of the storms kept for the test), the folds, the models and the bootstrap. With
+  scikit-learn 1.9 we get the numbers above; other versions can move the third decimal. The three final models are
+  saved in `models/` with their SHA-256 hash, which `python scripts/freeze_models.py --check` verifies.
+- **Environment and compute cost.** Tested with Python 3.13, scikit-learn 1.9.1, pandas 3.1.1, NumPy 2.5.5 and
+  Matplotlib 3.11.2 (full list in `requirements-lock.txt`). The final models are small: training and predicting take
+  under a second each on a 4-core CPU, without a GPU (`python scripts/time_models.py`, median of 3 runs, saved in
+  `results/compute_time.csv`; table below). Most of the time of `02_classifier` and `03_regression` goes into
+  cross-validation and tuning, not into the final fit.
+
 - **Two-column PDF.** The IEEE version of this report is built from this README with pandoc and LaTeX (IEEEtran):
   `python3 report/build.py . report`, then `pdflatex lights-out-ieee.tex` twice in `report/`. The final PDF is
   committed as [`report/lights-out-ieee.pdf`](report/lights-out-ieee.pdf).
+
+| Final model | Train rows | Test rows | Fit (s) | Predict (s) |
+|---|---|---|---|---|
+| Classifier (RF) | 7,998 | 1,991 | 0.81 | 0.07 |
+| Regression A | 6,034 | 1,263 | 0.47 | 0.09 |
+| Regression B | 6,034 | 1,263 | 0.25 | 0.01 |
 
 ## References
 
