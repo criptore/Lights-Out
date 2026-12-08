@@ -129,12 +129,18 @@ def new(title, theme=None, bg="CONTENT", notes=""):
 
 # 1. Title -------------------------------------------------------------------------------------
 s = new(None, bg="TITLE", notes="Erik opens: team, then the two questions.")
-text(s, 0.6, 1.5, 8, 1.3, "Lights Out", size=66, bold=True)
-text(s, 0.6, 2.85, 7.6, 1.0, "Predicting storm-driven power outages and recovery across U.S. counties",
+text(s, 0.6, 1.0, 8, 1.3, "Lights Out", size=66, bold=True)
+text(s, 0.6, 2.35, 7.6, 1.0, "Predicting storm-driven power outages and recovery across U.S. counties",
      size=24)
-pill(s, 0.6, 4.0, 6.0, 0.5, "ITE351 AI & Applications  ·  Hanyang University  ·  Fall 2026", size=15)
-text(s, 0.6, 4.75, 9, 0.4, "Joshua Hoorpah  ·  Thierry Rosano  ·  Erik Walter Nihlen  ·  Thomas Lhuillier Bettin",
-     size=15, color="muted")
+pill(s, 0.6, 3.45, 6.0, 0.5, "ITE351 AI & Applications  ·  Hanyang University  ·  Fall 2026", size=15)
+team = [("Joshua Hoorpah", "Computer Science / Engineering · ECE"),
+        ("Thierry Rosano", "Computer Science / Engineering · ECE"),
+        ("Erik Walter Nihlen", "Industrial Engineering · Linköping University"),
+        ("Thomas Lhuillier Bettin", "Computer Science / Engineering · ECE")]
+for i, (name, dept) in enumerate(team):
+    x, y = 0.6 + (i % 2) * 4.3, 4.2 + (i // 2) * 0.72
+    text(s, x, y, 4.2, 0.35, name, size=16, bold=True)
+    text(s, x, y + 0.32, 4.2, 0.3, dept, size=12, color="cream" if "Industrial" in dept else "muted")
 
 # 2. Roadmap -----------------------------------------------------------------------------------
 s = new("Our talk in four parts", notes=(
